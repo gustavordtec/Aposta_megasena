@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bolão Mega-Sena</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23008a17'/><text x='16' y='21' font-size='14' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'>6</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-inner">
+      <div class="marca">
+        <span class="marca-bola">6</span>
+        <div>
+          <h1>Bolão Mega-Sena</h1>
+          <p>Cadastre seus jogos e acompanhe todas as apostas</p>
+        </div>
+      </div>
+      <nav class="abas" role="tablist">
+        <button class="aba ativa" data-aba="apostar" role="tab">Apostar</button>
+        <button class="aba" data-aba="apostas" role="tab">Apostas</button>
+        <button class="aba" data-aba="estatisticas" role="tab">Mais sorteados</button>
+        <button class="aba" data-aba="admin" role="tab">Administrador</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <!-- ================= APOSTAR ================= -->
+    <section id="aba-apostar" class="painel ativo">
+      <div class="grade-2">
+        <div class="cartao">
+          <h2>1. Identifique-se</h2>
+          <label class="campo">
+            <span>Nome do apostador *</span>
+            <input id="apostador" type="text" maxlength="80" placeholder="Ex.: Maria Silva" autocomplete="name" />
+          </label>
+          <label class="campo">
+            <span>Telefone ou e-mail <small>(opcional, visível só para o administrador)</small></span>
+            <input id="contato" type="text" maxlength="80" placeholder="Ex.: (11) 99999-0000" />
+          </label>
+
+          <h2 class="mt">2. Escolha 6 números</h2>
+          <p class="dica">Selecionados: <strong id="contador">0</strong> / 6</p>
+          <div id="volante" class="volante" aria-label="Volante de 1 a 60"></div>
+          <div class="acoes">
+            <button id="btn-surpresinha" class="btn secundario" type="button">🎲 Surpresinha</button>
+            <button id="btn-limpar" class="btn secundario" type="button">Limpar</button>
+            <button id="btn-adicionar" class="btn" type="button" disabled>Adicionar jogo</button>
+          </div>
+        </div>
+
+        <div class="cartao">
+          <h2>3. Seus jogos</h2>
+          <p id="sem-jogos" class="vazio">Nenhum jogo adicionado ainda. Escolha 6 números e clique em <em>Adicionar jogo</em>.</p>
+          <ol id="lista-jogos" class="lista-jogos"></ol>
+          <button id="btn-finalizar" class="btn grande" type="button" disabled>Finalizar e salvar aposta</button>
+          <div id="msg-aposta" class="mensagem" role="status"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= APOSTAS (PÚBLICO) ================= -->
+    <section id="aba-apostas" class="painel">
+      <div class="cartao">
+        <div class="cabecalho-linha">
+          <h2>Apostas registradas</h2>
+          <span id="resumo-apostas" class="pilula"></span>
+        </div>
+        <div class="filtros">
+          <input id="busca" type="search" placeholder="Buscar por nome do apostador…" />
+          <div class="conferir-inline">
+            <input id="conferir-publico" type="text" placeholder="Conferir com o resultado: ex. 04 12 23 35 41 58" />
+          </div>
+        </div>
+        <div id="lista-apostas" class="lista-apostas"></div>
+      </div>
+    </section>
+
+    <!-- ================= ESTATÍSTICAS ================= -->
+    <section id="aba-estatisticas" class="painel">
+      <div class="cartao">
+        <div class="cabecalho-linha">
+          <h2>Números que mais saíram</h2>
+          <div class="periodos" role="group" aria-label="Período">
+            <button class="periodo" data-anos="1">1 ano</button>
+            <button class="periodo" data-anos="2">2 anos</button>
+            <button class="periodo ativo" data-anos="5">5 anos</button>
+            <button class="periodo" data-anos="10">10 anos</button>
+          </div>
+        </div>
+        <p id="est-info" class="dica"></p>
+        <div id="est-erro" class="mensagem erro" hidden></div>
+
+        <div class="tiles">
+          <div class="tile"><span class="tile-rotulo">Concursos analisados</span><span id="t-concursos" class="tile-valor">—</span></div>
+          <div class="tile"><span class="tile-rotulo">Número mais sorteado</span><span id="t-mais" class="tile-valor">—</span></div>
+          <div class="tile"><span class="tile-rotulo">Número menos sorteado</span><span id="t-menos" class="tile-valor">—</span></div>
+        </div>
+
+        <h3>Frequência de cada número (1 a 60)</h3>
+        <div id="grafico" class="grafico" aria-label="Gráfico de frequência"></div>
+        <div id="tooltip" class="tooltip" hidden></div>
+
+        <div class="grade-2 mt">
+          <div>
+            <h3>🔥 10 mais sorteados</h3>
+            <table class="tabela"><thead><tr><th>#</th><th>Número</th><th>Vezes</th><th>% dos concursos</th></tr></thead><tbody id="top-mais"></tbody></table>
+          </div>
+          <div>
+            <h3>❄️ 10 menos sorteados</h3>
+            <table class="tabela"><thead><tr><th>#</th><th>Número</th><th>Vezes</th><th>% dos concursos</th></tr></thead><tbody id="top-menos"></tbody></table>
+          </div>
+        </div>
+
+        <h3 class="mt">Últimos resultados</h3>
+        <div id="ultimos" class="ultimos"></div>
+      </div>
+    </section>
+
+    <!-- ================= ADMIN ================= -->
+    <section id="aba-admin" class="painel">
+      <div id="admin-login" class="cartao estreito">
+        <h2>Área do administrador</h2>
+        <form id="form-login">
+          <label class="campo"><span>Usuário</span><input id="adm-usuario" type="text" autocomplete="username" required /></label>
+          <label class="campo"><span>Senha</span><input id="adm-senha" type="password" autocomplete="current-password" required /></label>
+          <button class="btn grande" type="submit">Entrar</button>
+          <div id="msg-login" class="mensagem" role="status"></div>
+        </form>
+      </div>
+
+      <div id="admin-area" class="cartao" hidden>
+        <div class="cabecalho-linha">
+          <h2>Relatório de apostas</h2>
+          <button id="btn-sair" class="btn secundario" type="button">Sair</button>
+        </div>
+
+        <div class="conferencia">
+          <label class="campo">
+            <span>Números sorteados para conferência</span>
+            <input id="sorteados" type="text" placeholder="Ex.: 04 12 23 35 41 58" />
+          </label>
+          <div class="acoes">
+            <button id="btn-imprimir" class="btn" type="button">🖨️ Imprimir / PDF</button>
+            <button id="btn-csv" class="btn secundario" type="button">⬇️ Baixar planilha (CSV)</button>
+            <button id="btn-atualizar-res" class="btn secundario" type="button">↻ Atualizar resultados oficiais</button>
+          </div>
+          <div id="msg-admin" class="mensagem" role="status"></div>
+        </div>
+
+        <div id="relatorio" class="relatorio">
+          <div class="relatorio-cabecalho">
+            <h2>Bolão Mega-Sena — Relatório de apostas</h2>
+            <p id="rel-meta"></p>
+            <p id="rel-sorteio"></p>
+          </div>
+          <div id="rel-resumo" class="tiles"></div>
+          <div class="tabela-rolagem"><table class="tabela relatorio-tabela">
+            <thead>
+              <tr><th>#</th><th>Apostador</th><th>Contato</th><th>Data</th><th>Jogo</th><th>Acertos</th><th class="nao-imprimir"></th></tr>
+            </thead>
+            <tbody id="rel-corpo"></tbody>
+          </table></div>
+          <h3 class="mt">Todos os números apostados (frequência no bolão)</h3>
+          <div id="rel-numeros" class="rel-numeros"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    Bolão entre amigos — site sem vínculo com a Caixa. Resultados oficiais consultados na API pública da Caixa.
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
