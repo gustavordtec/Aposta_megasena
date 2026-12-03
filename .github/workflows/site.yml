@@ -1,0 +1,63 @@
+name: Publicar site
+
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    # Todo dia às 03:17 UTC (00:17 de Brasília), depois dos sorteios da noite.
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Atualizar resultados da Mega-Sena
+        continue-on-error: true
+        run: node scripts/atualizar-resultados.mjs
+
+      - name: Salvar resultados no repositório
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/resultados.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Atualiza resultados da Mega-Sena"
+            git push
+          fi
+
+      - name: Manter banco Supabase ativo
+        continue-on-error: true
+        run: node scripts/manter-supabase-ativo.mjs
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -210,6 +210,11 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 600px) { .rel-numeros { grid-template-columns: repeat(5, 1fr); } }
 .tabela-rolagem { overflow-x: auto; }
 
+.aviso-config {
+  background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger);
+  border-radius: 12px; padding: .75rem 1rem; margin-bottom: 1rem; font-weight: 600;
+}
+
 .rodape { text-align: center; color: var(--text-2); font-size: .8rem; padding: 1rem 16px 2rem; }
 
 /* ---------- Impressão do relatório ---------- */

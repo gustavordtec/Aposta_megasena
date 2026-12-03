@@ -11,16 +11,42 @@ const fmtData = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'sho
 const fmtDia = (iso) => iso.split('-').reverse().join('/');
 const fmtNum = (n) => n.toLocaleString('pt-BR');
 
-async function api(url, opcoes = {}) {
-  const r = await fetch(url, {
-    ...opcoes,
-    headers: { 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
-    credentials: 'same-origin',
-  });
-  const dados = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(dados.erro || `Erro ${r.status}`), { status: r.status });
+// ---------------------------------------------------------------------------
+// Banco de dados (Supabase) — chamadas às funções definidas em supabase/setup.sql
+// ---------------------------------------------------------------------------
+const CFG = window.BOLAO_CONFIG || {};
+const configurado =
+  /^https?:\/\/.+/.test(CFG.supabaseUrl || '') && !/SEU-PROJETO/.test(CFG.supabaseUrl) && !/COLE-AQUI/.test(CFG.supabaseKey || '');
+
+async function rpc(funcao, args = {}) {
+  if (!configurado) throw new Error('O banco de dados ainda não foi configurado (arquivo public/config.js).');
+  const headers = { 'Content-Type': 'application/json', apikey: CFG.supabaseKey };
+  if (CFG.supabaseKey.startsWith('eyJ')) headers.Authorization = `Bearer ${CFG.supabaseKey}`;
+  let r;
+  try {
+    r = await fetch(`${CFG.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/${funcao}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(args),
+    });
+  } catch {
+    throw new Error('Sem conexão com o banco de dados. Verifique sua internet e tente de novo.');
+  }
+  const texto = await r.text();
+  let dados = null;
+  try { dados = texto ? JSON.parse(texto) : null; } catch {}
+  if (!r.ok) {
+    const sessao = dados?.code === '28000';
+    throw Object.assign(new Error(dados?.message || `Erro ${r.status} no banco de dados.`), { sessao });
+  }
   return dados;
 }
+
+// Armazenamento local seguro (pode falhar em navegação privada)
+const guardar = {
+  ler: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  gravar: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} },
+};
 
 function bolas(nums, acertos) {
   return `<span class="bolas">${nums
@@ -153,10 +179,7 @@ $('#btn-finalizar').addEventListener('click', async () => {
   const btn = $('#btn-finalizar');
   btn.disabled = true;
   try {
-    await api('/api/apostas', {
-      method: 'POST',
-      body: JSON.stringify({ apostador, contato: $('#contato').value.trim(), jogos }),
-    });
+    await rpc('registrar_aposta', { p_apostador: apostador, p_contato: $('#contato').value.trim(), p_jogos: jogos });
     const qtd = jogos.length;
     jogos.length = 0;
     renderJogos();
@@ -176,7 +199,7 @@ let apostasPublicas = [];
 
 carregadores.apostas = async () => {
   try {
-    apostasPublicas = await api('/api/apostas');
+    apostasPublicas = await rpc('listar_apostas');
     renderApostasPublicas();
   } catch (e) {
     $('#lista-apostas').innerHTML = `<p class="mensagem erro">${esc(e.message)}</p>`;
@@ -230,6 +253,41 @@ $('#conferir-publico').addEventListener('input', renderApostasPublicas);
 // ESTATÍSTICAS
 // ---------------------------------------------------------------------------
 let anosSelecionados = 5;
+let resultadosOficiais = null;
+
+function calcularEstatisticas(base, anos) {
+  const todos = base.resultados || [];
+  const corte = new Date();
+  corte.setFullYear(corte.getFullYear() - anos);
+  const corteISO = corte.toISOString().slice(0, 10);
+  const filtrados = todos.filter((r) => r.data >= corteISO);
+  const freq = Array(61).fill(0);
+  const ultimaVez = Array(61).fill(null);
+  filtrados.forEach((r) =>
+    r.dezenas.forEach((n) => {
+      freq[n]++;
+      if (!ultimaVez[n] || r.concurso > ultimaVez[n]) ultimaVez[n] = r.concurso;
+    })
+  );
+  const ultimo = todos[todos.length - 1];
+  const numeros = [];
+  for (let n = 1; n <= 60; n++) {
+    numeros.push({
+      numero: n,
+      vezes: freq[n],
+      percentual: filtrados.length ? (freq[n] / filtrados.length) * 100 : 0,
+      concursosSemSair: ultimaVez[n] && ultimo ? ultimo.concurso - ultimaVez[n] : null,
+    });
+  }
+  return {
+    totalConcursos: filtrados.length,
+    primeiroConcurso: filtrados[0] || null,
+    ultimoConcurso: filtrados[filtrados.length - 1] || null,
+    atualizadoEm: base.atualizadoEm || null,
+    numeros,
+    ultimosResultados: filtrados.slice(-10).reverse(),
+  };
+}
 
 document.querySelectorAll('.periodo').forEach((b) =>
   b.addEventListener('click', () => {
@@ -243,8 +301,12 @@ carregadores.estatisticas = async () => {
   $('#est-info').textContent = 'Carregando resultados oficiais… (a primeira carga pode levar alguns instantes)';
   $('#est-erro').hidden = true;
   try {
-    const est = await api(`/api/estatisticas?anos=${anosSelecionados}`);
-    renderEstatisticas(est);
+    if (!resultadosOficiais) {
+      const r = await fetch('resultados.json', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('Os resultados oficiais ainda não foram baixados. Eles são atualizados automaticamente uma vez por dia.');
+      resultadosOficiais = await r.json();
+    }
+    renderEstatisticas(calcularEstatisticas(resultadosOficiais, anosSelecionados));
   } catch (e) {
     $('#est-info').textContent = '';
     $('#est-erro').hidden = false;
@@ -257,8 +319,7 @@ function renderEstatisticas(est) {
     $('#est-info').textContent = '';
     $('#est-erro').hidden = false;
     $('#est-erro').textContent =
-      'Não foi possível obter os resultados oficiais da Mega-Sena agora. Tente novamente mais tarde.' +
-      (est.erro ? ` (${est.erro})` : '');
+      'Ainda não há resultados oficiais da Mega-Sena para esse período. Eles são atualizados automaticamente uma vez por dia.';
     ['#t-concursos', '#t-mais', '#t-menos'].forEach((s) => ($(s).textContent = '—'));
     $('#grafico').innerHTML = '';
     $('#top-mais').innerHTML = $('#top-menos').innerHTML = $('#ultimos').innerHTML = '';
@@ -362,11 +423,19 @@ function desenharGrafico(numeros, destaque) {
 // ---------------------------------------------------------------------------
 let apostasAdmin = [];
 
+let tokenAdmin = guardar.ler('bolao-adm');
+
 carregadores.admin = async () => {
-  const { autenticado } = await api('/api/admin/sessao').catch(() => ({ autenticado: false }));
+  const autenticado = tokenAdmin ? await rpc('admin_sessao', { p_token: tokenAdmin }).catch(() => false) : false;
+  if (!autenticado) definirToken(null);
   mostrarAdmin(autenticado);
   if (autenticado) await carregarRelatorio();
 };
+
+function definirToken(t) {
+  tokenAdmin = t;
+  guardar.gravar('bolao-adm', t);
+}
 
 function mostrarAdmin(logado) {
   $('#admin-login').hidden = logado;
@@ -377,10 +446,8 @@ $('#form-login').addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = $('#msg-login');
   try {
-    await api('/api/admin/login', {
-      method: 'POST',
-      body: JSON.stringify({ usuario: $('#adm-usuario').value.trim(), senha: $('#adm-senha').value }),
-    });
+    const token = await rpc('admin_login', { p_usuario: $('#adm-usuario').value.trim(), p_senha: $('#adm-senha').value });
+    definirToken(token);
     $('#adm-senha').value = '';
     mensagem(msg, '');
     mostrarAdmin(true);
@@ -391,17 +458,21 @@ $('#form-login').addEventListener('submit', async (e) => {
 });
 
 $('#btn-sair').addEventListener('click', async () => {
-  await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+  await rpc('admin_logout', { p_token: tokenAdmin }).catch(() => {});
+  definirToken(null);
   mostrarAdmin(false);
 });
 
 async function carregarRelatorio() {
   try {
-    apostasAdmin = await api('/api/admin/apostas');
+    apostasAdmin = await rpc('admin_listar_apostas', { p_token: tokenAdmin });
     renderRelatorio();
   } catch (e) {
-    if (e.status === 401) mostrarAdmin(false);
-    else mensagem($('#msg-admin'), e.message, 'erro');
+    if (e.sessao) {
+      definirToken(null);
+      mostrarAdmin(false);
+      mensagem($('#msg-login'), e.message, 'erro');
+    } else mensagem($('#msg-admin'), e.message, 'erro');
   }
 }
 
@@ -475,7 +546,7 @@ $('#rel-corpo').addEventListener('click', async (e) => {
   const a = apostasAdmin.find((x) => x.id === id);
   if (!confirm(`Excluir a aposta de ${a?.apostador} (${a?.jogos.length} jogo(s))? Essa ação não pode ser desfeita.`)) return;
   try {
-    await api(`/api/admin/apostas/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await rpc('admin_excluir_aposta', { p_token: tokenAdmin, p_id: id });
     await carregarRelatorio();
     mensagem($('#msg-admin'), 'Aposta excluída.');
   } catch (err) {
@@ -506,19 +577,15 @@ $('#btn-csv').addEventListener('click', () => {
   URL.revokeObjectURL(url);
 });
 
-$('#btn-atualizar-res').addEventListener('click', async () => {
-  const msg = $('#msg-admin');
-  mensagem(msg, 'Atualizando resultados oficiais… isso pode levar alguns minutos na primeira vez.', 'ok');
-  try {
-    const r = await api('/api/admin/atualizar-resultados', { method: 'POST' });
-    mensagem(msg, r.ok ? `Resultados atualizados: ${r.total} concursos em cache.` : `Falha ao atualizar: ${r.erro}`, r.ok ? 'ok' : 'erro');
-  } catch (e) {
-    mensagem(msg, e.message, 'erro');
-  }
-});
-
 // ---------------------------------------------------------------------------
 // Início
 // ---------------------------------------------------------------------------
+if (!configurado) {
+  const aviso = document.createElement('div');
+  aviso.className = 'aviso-config';
+  aviso.textContent = 'Atenção: o banco de dados ainda não foi configurado (public/config.js). As apostas não poderão ser salvas.';
+  document.querySelector('.conteudo').prepend(aviso);
+}
+
 const abaInicial = location.hash.slice(1);
 abrirAba(['apostar', 'apostas', 'estatisticas', 'admin'].includes(abaInicial) ? abaInicial : 'apostar');

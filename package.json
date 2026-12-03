@@ -1,10 +1,12 @@
 {
   "name": "bolao-megasena",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "private": true,
   "description": "Site para cadastrar e conferir apostas de um bolão da Mega-Sena",
-  "main": "server.js",
+  "type": "module",
   "scripts": {
-    "start": "node server.js"
+    "resultados": "node scripts/atualizar-resultados.mjs",
+    "local": "npx --yes serve public"
   },
   "engines": {
     "node": ">=18"
